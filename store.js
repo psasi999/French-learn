@@ -8,7 +8,7 @@ window.LVF_STORE = (function(){
     srs: {},                  // cardId -> {box, due, seen}
     lastActive: null,         // ISO date of last activity (for streak)
     streak: 0,
-    settings: { voice: "", rate: 0.92 }
+    settings: { voice: "", rate: 0.92, ai: { enabled: false, baseUrl: "http://localhost:11434", model: "gemma4:e4b" } }
   };
   var state = load();
 
@@ -19,6 +19,13 @@ window.LVF_STORE = (function(){
       var parsed = JSON.parse(raw);
       var merged = JSON.parse(JSON.stringify(defaults));
       Object.keys(parsed).forEach(function(k){ merged[k] = parsed[k]; });
+      // settings is nested — a shallow merge above would drop new default sub-keys
+      // (e.g. "ai") for anyone whose saved settings predate them.
+      if(parsed.settings){
+        merged.settings = Object.assign({}, defaults.settings, parsed.settings, {
+          ai: Object.assign({}, defaults.settings.ai, parsed.settings.ai)
+        });
+      }
       return merged;
     } catch(e){ return JSON.parse(JSON.stringify(defaults)); }
   }
