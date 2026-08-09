@@ -1,4 +1,4 @@
-// ai.js — optional AI suggestions via a local Ollama server (gemma3n:e4b by default)
+// ai.js — optional AI suggestions via a local Ollama server (gemma4:e4b by default)
 // Nothing here is required for the app to work; every caller must check enabled() first.
 window.LVF_AI = (function(){
   var store = window.LVF_STORE;

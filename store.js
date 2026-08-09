@@ -8,7 +8,7 @@ window.LVF_STORE = (function(){
     srs: {},                  // cardId -> {box, due, seen}
     lastActive: null,         // ISO date of last activity (for streak)
     streak: 0,
-    settings: { voice: "", rate: 0.92, ai: { enabled: false, baseUrl: "http://localhost:11434", model: "gemma3n:e4b" } }
+    settings: { voice: "", rate: 0.92, ai: { enabled: false, baseUrl: "http://localhost:11434", model: "gemma4:e4b" } }
   };
   var state = load();
 

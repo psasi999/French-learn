@@ -64,11 +64,11 @@ All files sit flat at the repo root — no build step, no bundler.
 
 ## AI Assistant (optional)
 
-Adds AI-generated help throughout the app — extra example sentences in Vocabulaire, a grammar Q&A box in Grammaire, speaking-task feedback in Expression orale, and a free-form "Assistant IA" tutor tab — powered by a small model (default `gemma3n:e4b`) served by a local [Ollama](https://ollama.com) instance.
+Adds AI-generated help throughout the app — extra example sentences in Vocabulaire, a grammar Q&A box in Grammaire, speaking-task feedback in Expression orale, and a free-form "Assistant IA" tutor tab — powered by a small model (default `gemma4:e4b`) served by a local [Ollama](https://ollama.com) instance.
 
 - **Off by default.** Enable it in Réglages; nothing is called until you do.
 - **Fully local.** The app talks directly to `http://localhost:11434` (configurable) from the browser — no data leaves your machine, no API key, no third-party service.
-- **Prerequisite:** install Ollama, pull the model (`ollama pull gemma3n:e4b`), and run it with the app's origin allowed if you hit a CORS error (`OLLAMA_ORIGINS=* ollama serve`).
+- **Prerequisite:** install Ollama, pull the model (`ollama pull gemma4:e4b`), and run it with the app's origin allowed if you hit a CORS error (`OLLAMA_ORIGINS=* ollama serve`).
 - If Ollama isn't running, AI touchpoints fail gracefully with an inline message — the rest of the app is unaffected.
 
 ## Known v1 limitations
