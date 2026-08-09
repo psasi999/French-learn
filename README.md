@@ -52,15 +52,28 @@ npx netlify-cli deploy --prod --dir .
 
 ## Architecture
 
-- `css/styles.css` — design system (light + dark themes via `prefers-color-scheme` + `data-theme` override, responsive, reduced-motion safe).
-- `data/phase1-4.js` — the 60 authored lessons (~480 vocab pairs, 360 dialogue lines, 60 grammar points). `data/moods.js` — the mood phrasebook.
-- `js/store.js` — progress in `localStorage` (`lvf_state_v1`) with JSON export/import.
-- `js/srs.js` — spaced repetition engine.
-- `js/audio.js` — French TTS via the Web Speech API (voice + rate configurable in Réglages).
-- `js/app.js` — views: dashboard, journey, 7-step lesson, review, phrases, settings.
+All files sit flat at the repo root — no build step, no bundler.
+
+- `styles.css` — design system (light + dark themes via `prefers-color-scheme` + `data-theme` override, responsive, reduced-motion safe).
+- `phase1-4.js` — the 60 authored lessons (~480 vocab pairs, 360 dialogue lines, 60 grammar points). `moods.js` — the mood phrasebook.
+- `store.js` — progress in `localStorage` (`lvf_state_v1`) with JSON export/import.
+- `srs.js` — spaced repetition engine.
+- `audio.js` — French TTS via the Web Speech API (voice + rate configurable in Réglages).
+- `ai.js` — optional AI suggestions via a local Ollama server (see below).
+- `app.js` — views: dashboard, journey, 7-step lesson, review, phrases, Assistant IA, settings.
+
+## AI Assistant (optional)
+
+Adds AI-generated help throughout the app — extra example sentences in Vocabulaire, a grammar Q&A box in Grammaire, speaking-task feedback in Expression orale, and a free-form "Assistant IA" tutor tab — powered by a small model (default `gemma3n:e4b`) served by a local [Ollama](https://ollama.com) instance.
+
+- **Off by default.** Enable it in Réglages; nothing is called until you do.
+- **Fully local.** The app talks directly to `http://localhost:11434` (configurable) from the browser — no data leaves your machine, no API key, no third-party service.
+- **Prerequisite:** install Ollama, pull the model (`ollama pull gemma3n:e4b`), and run it with the app's origin allowed if you hit a CORS error (`OLLAMA_ORIGINS=* ollama serve`).
+- If Ollama isn't running, AI touchpoints fail gracefully with an inline message — the rest of the app is unaffected.
 
 ## Known v1 limitations
 
 - Progress lives in the visitor's browser (export/import provided). Accounts/sync are a v2 concern once the course is validated.
 - TTS quality depends on the OS/browser voices — best on macOS/iOS Safari and Windows Edge.
 - Audio is synthesized, not recorded native speakers.
+- AI Assistant chat history is session-only (not saved with progress/export) and requires the visitor to run Ollama locally.

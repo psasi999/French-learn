@@ -3,6 +3,7 @@
   var store = window.LVF_STORE;
   var srs = window.LVF_SRS;
   var audio = window.LVF_AUDIO;
+  var ai = window.LVF_AI;
   var PHASES = window.LVF_PHASES.slice().sort(function(a,b){ return a.num - b.num; });
   var MOODS = window.LVF_MOODS;
   var DAYS = [];
@@ -54,6 +55,53 @@
     renderStats();
   }
 
+  // Shared chrome for every AI touchpoint (vocab examples, grammar Q&A, speaking
+  // feedback, and reused by the dedicated Assistant IA tab for its "off" state).
+  // opts: { label, placeholder (optional — shows a textarea when present), buildMessages(inputVal) }
+  function aiAction(opts){
+    var wrap = el('<div class="ai-panel"></div>');
+    if(!ai.enabled()){
+      var hint = el('<div class="ai-hint"><p>Activez l’Assistant IA dans Réglages pour obtenir des suggestions.</p></div>');
+      var gobtn = el('<button class="btn btn--sm" type="button">Ouvrir les réglages</button>');
+      gobtn.addEventListener("click", function(){ go("settings"); });
+      hint.appendChild(gobtn);
+      wrap.appendChild(hint);
+      return wrap;
+    }
+    var input = null;
+    if(opts.placeholder){
+      input = el('<textarea class="ai-input" placeholder="'+esc(opts.placeholder)+'" rows="2"></textarea>');
+      wrap.appendChild(input);
+    }
+    var row = el('<div class="ai-action-row"></div>');
+    var btn = el('<button class="btn btn--sm" type="button">'+esc(opts.label)+'</button>');
+    var out = el('<div class="ai-response" hidden></div>');
+    row.appendChild(btn);
+    wrap.appendChild(row);
+    wrap.appendChild(out);
+    btn.addEventListener("click", function(){
+      var val = input ? input.value.trim() : "";
+      if(input && !val) return;
+      btn.disabled = true;
+      var origLabel = btn.textContent;
+      btn.textContent = "L’IA réfléchit…";
+      out.hidden = true; out.className = "ai-response";
+      ai.chat(opts.buildMessages(val)).then(function(reply){
+        out.textContent = reply;
+        out.hidden = false;
+      }).catch(function(err){
+        out.textContent = err.message || "Erreur inconnue.";
+        out.className = "ai-response ai-error";
+        out.hidden = false;
+        toast("IA indisponible");
+      }).finally(function(){
+        btn.disabled = false;
+        btn.textContent = origLabel;
+      });
+    });
+    return wrap;
+  }
+
   /* ---------- chrome: stats + nav ---------- */
   function renderStats(){
     var s = store.state;
@@ -75,7 +123,7 @@
   }
 
   function renderNav(){
-    var tabs = [["dashboard","Aujourd'hui"],["journey","Le parcours"],["review","Révisions"],["phrases","Phrases du jour"],["settings","Réglages"]];
+    var tabs = [["dashboard","Aujourd'hui"],["journey","Le parcours"],["review","Révisions"],["phrases","Phrases du jour"],["ai","Assistant IA"],["settings","Réglages"]];
     var nav = document.getElementById("app-nav");
     nav.innerHTML = "";
     tabs.forEach(function(t){
@@ -255,6 +303,15 @@
     var listenAll = el('<button class="btn btn--sm" type="button" style="margin-top:14px;">Tout écouter</button>');
     listenAll.addEventListener("click", function(){ audio.speakLines(day.vocab.map(function(p){ return p[0]; })); });
     body.appendChild(listenAll);
+    body.appendChild(aiAction({
+      label: "💡 Plus d’exemples (IA)",
+      buildMessages: function(){
+        return [
+          {role:"system", content:"Tu es un tuteur de français patient. Réponds uniquement avec des phrases d’exemple simples, une par ligne, au format « Phrase française — traduction anglaise ». Pas d’introduction, pas de conclusion."},
+          {role:"user", content:"Génère 3 phrases d’exemple supplémentaires utilisant ce vocabulaire du jour : " + day.vocab.map(function(p){ return p[0]; }).join(", ") + "."}
+        ];
+      }
+    }));
     foot.appendChild(nextStepBtn());
   }
 
@@ -268,6 +325,16 @@
       row.appendChild(speakBtn(ex[0]));
       body.appendChild(row);
     });
+    body.appendChild(aiAction({
+      label: "Demander à l’IA",
+      placeholder: "Posez une question sur cette règle de grammaire…",
+      buildMessages: function(q){
+        return [
+          {role:"system", content:"Tu es un tuteur de français qui explique la grammaire simplement, en français avec des clarifications en anglais si utile. Sois concis."},
+          {role:"user", content:"Règle du jour : « " + day.grammar.title + " ». Explication : " + day.grammar.explain + "\n\nQuestion de l’apprenant : " + q}
+        ];
+      }
+    }));
     foot.appendChild(nextStepBtn());
   }
 
@@ -369,6 +436,16 @@
     var cc = el('<div class="casual-card"><div><p class="label" style="color:var(--mustard);">Comme un local</p><p class="phrase-fr">'+esc(day.casual[0])+'</p><p class="phrase-en">'+esc(day.casual[1])+'</p></div></div>');
     cc.appendChild(speakBtn(day.casual[0]));
     body.appendChild(cc);
+    body.appendChild(aiAction({
+      label: "Obtenir un retour IA",
+      placeholder: "Qu’avez-vous dit à voix haute ?",
+      buildMessages: function(attempt){
+        return [
+          {role:"system", content:"Tu es un tuteur de français bienveillant. Corrige les erreurs de l’apprenant, explique brièvement pourquoi en anglais, et propose une version naturelle. Sois encourageant et concis."},
+          {role:"user", content:"Mission du jour : " + day.task + "\nPhrase « comme un local » suggérée : " + day.casual[0] + "\n\nCe que l’apprenant a dit : " + attempt}
+        ];
+      }
+    }));
     var done = el('<button class="btn btn--primary" type="button">Mission accomplie →</button>');
     done.addEventListener("click", function(){ award("day-"+day.d+"-speak", 15, "expression orale"); lessonStep++; render(); window.scrollTo({top:0,behavior:"smooth"}); });
     foot.appendChild(done);
@@ -456,6 +533,63 @@
     return wrap;
   }
 
+  /* ---------- AI tutor chat ---------- */
+  var aiChatHistory = []; // {role,content} — in-memory only; resets on reload, not persisted with progress
+  function renderAI(){
+    var wrap = el('<div><h2 style="margin-bottom:6px;">Assistant IA</h2><p class="section-hint">Posez vos questions sur le français à votre tuteur IA local. Rien n’est envoyé à un serveur externe — tout reste sur votre machine via Ollama.</p></div>');
+    if(!ai.enabled()){
+      var hint = el('<div class="ai-hint"><p>L’Assistant IA est désactivé. Activez-le dans Réglages (nécessite Ollama installé et lancé localement).</p></div>');
+      var gobtn = el('<button class="btn btn--sm" type="button">Ouvrir les réglages</button>');
+      gobtn.addEventListener("click", function(){ go("settings"); });
+      hint.appendChild(gobtn);
+      wrap.appendChild(hint);
+      return wrap;
+    }
+    var panel = el('<div class="ai-panel"></div>');
+    var chatEl = el('<div class="ai-chat"></div>');
+    panel.appendChild(chatEl);
+    function paintChat(){
+      chatEl.innerHTML = "";
+      if(aiChatHistory.length === 0){
+        chatEl.appendChild(el('<p class="section-hint">Exemple : « Quelle est la différence entre tu et vous ? »</p>'));
+      }
+      aiChatHistory.forEach(function(m){
+        chatEl.appendChild(el('<div class="ai-msg ai-msg--'+(m.role==="user"?"user":"ai")+'"><p>'+esc(m.content)+'</p></div>'));
+      });
+      chatEl.scrollTop = chatEl.scrollHeight;
+    }
+    paintChat();
+    var input = el('<textarea class="ai-input" placeholder="Écrivez votre question ici…" rows="2"></textarea>');
+    var row = el('<div class="ai-action-row"></div>');
+    var btn = el('<button class="btn btn--primary btn--sm" type="button">Envoyer</button>');
+    row.appendChild(btn);
+    panel.appendChild(input);
+    panel.appendChild(row);
+    var errEl = el('<div class="ai-response ai-error" hidden></div>');
+    panel.appendChild(errEl);
+    btn.addEventListener("click", function(){
+      var val = input.value.trim();
+      if(!val) return;
+      aiChatHistory.push({role:"user", content: val});
+      paintChat();
+      input.value = "";
+      btn.disabled = true; btn.textContent = "…";
+      errEl.hidden = true;
+      var payload = [{role:"system", content:"Tu es un tuteur de français amical, patient et concis, pour un apprenant anglophone qui suit un cours de 60 jours."}].concat(aiChatHistory);
+      ai.chat(payload).then(function(reply){
+        aiChatHistory.push({role:"assistant", content: reply});
+        paintChat();
+      }).catch(function(err){
+        errEl.textContent = err.message || "Erreur inconnue.";
+        errEl.hidden = false;
+      }).finally(function(){
+        btn.disabled = false; btn.textContent = "Envoyer";
+      });
+    });
+    wrap.appendChild(panel);
+    return wrap;
+  }
+
   /* ---------- settings ---------- */
   function renderSettings(){
     var s = store.state.settings;
@@ -481,6 +615,25 @@
     rate.addEventListener("input", function(){ s.rate = parseFloat(rate.value); out.textContent = Math.round(s.rate*100)+"%"; store.save(); });
     voiceCard.querySelector("#voice-test").addEventListener("click", function(){ audio.speak("Bonjour ! Bienvenue dans la vie en français."); });
     wrap.appendChild(voiceCard);
+
+    var aiCard = el('<div class="settings-card"><p class="label">Assistant IA (Ollama, local)</p>'+
+      '<div class="settings-row"><label for="ai-enabled">Activer les suggestions IA</label><input id="ai-enabled" type="checkbox"></div>'+
+      '<div class="settings-row"><label for="ai-url">Adresse Ollama</label><input id="ai-url" type="text" placeholder="http://localhost:11434"></div>'+
+      '<div class="settings-row"><label for="ai-model">Modèle</label><input id="ai-model" type="text" placeholder="gemma3n:e4b"></div>'+
+      '<div class="settings-row"><span></span><button class="btn btn--sm" id="ai-test" type="button">Tester la connexion</button></div>'+
+      '<p class="section-hint" style="margin-top:0.6rem;">Nécessite <a href="https://ollama.com" target="_blank" rel="noopener">Ollama</a> installé et lancé sur votre machine (<code>ollama pull '+esc(s.ai.model)+'</code>), avec le CORS autorisé pour cette page si besoin (<code>OLLAMA_ORIGINS=* ollama serve</code>). Rien n’est envoyé ailleurs qu’à ce serveur local.</p></div>');
+    var aiEnabled = aiCard.querySelector("#ai-enabled"), aiUrl = aiCard.querySelector("#ai-url"), aiModel = aiCard.querySelector("#ai-model");
+    aiEnabled.checked = !!s.ai.enabled;
+    aiUrl.value = s.ai.baseUrl;
+    aiModel.value = s.ai.model;
+    aiEnabled.addEventListener("change", function(){ s.ai.enabled = aiEnabled.checked; store.save(); });
+    aiUrl.addEventListener("change", function(){ s.ai.baseUrl = aiUrl.value.trim() || "http://localhost:11434"; store.save(); });
+    aiModel.addEventListener("change", function(){ s.ai.model = aiModel.value.trim() || "gemma3n:e4b"; store.save(); });
+    aiCard.querySelector("#ai-test").addEventListener("click", function(){
+      toast("Test de connexion en cours…");
+      ai.ping().then(function(ok){ toast(ok ? "Connexion Ollama réussie ✓" : "Connexion Ollama impossible ✗"); });
+    });
+    wrap.appendChild(aiCard);
 
     var dataCard = el('<div class="settings-card"><p class="label">Vos données</p><p class="section-hint" style="margin-bottom:1rem;">Votre progression est enregistrée dans ce navigateur uniquement. Exportez-la pour la sauvegarder ou changer d’appareil.</p><div style="display:flex;gap:10px;flex-wrap:wrap;"><button class="btn" id="btn-export" type="button">Exporter la progression</button><label class="btn" style="cursor:pointer;">Importer<input id="btn-import" type="file" accept=".json,application/json" style="display:none;"></label></div></div>');
     dataCard.querySelector("#btn-export").addEventListener("click", function(){
@@ -519,7 +672,7 @@
     renderNav();
     renderStats();
     $app.innerHTML = "";
-    var views = { dashboard: renderDashboard, journey: renderJourney, lesson: renderLesson, review: renderReview, phrases: renderPhrases, settings: renderSettings };
+    var views = { dashboard: renderDashboard, journey: renderJourney, lesson: renderLesson, review: renderReview, phrases: renderPhrases, ai: renderAI, settings: renderSettings };
     $app.appendChild(views[view]());
   }
 
